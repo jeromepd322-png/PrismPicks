@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's saved genre preferences, bookmarked media IDs, and active mood state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown in the user's dashboard.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "favoriteGenres": {
+          "type": "array",
+          "description": "User-saved favorite genres across movies, music, and books (max 15)."
+        },
+        "savedItemIds": {
+          "type": "array",
+          "description": "User-bookmarked catalog item IDs (max 50)."
+        },
+        "watchedItemIds": {
+          "type": "array",
+          "description": "User-watched catalog item IDs (max 100)."
+        },
+        "preferredMood": {
+          "type": "string",
+          "description": "Last selected mood filter.",
+          "enum": ["Focused", "Uplifted", "Melancholic", "Adventurous", "Cozy", "Curious"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "favoriteGenres", "savedItemIds", "watchedItemIds", "preferredMood", "createdAt", "updatedAt"]
+    },
+    "UserRating": {
+      "title": "UserRating",
+      "description": "Individual user rating (1-5 stars) for a specific movie, music album/video, or book.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the rater.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemId": {
+          "type": "string",
+          "description": "Catalog media item ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaType": {
+          "type": "string",
+          "description": "Media category.",
+          "enum": ["movie", "music", "book"],
+          "maxLength": 16
+        },
+        "score": {
+          "type": "number",
+          "description": "Rating value between 1 and 5."
+        },
+        "moodTag": {
+          "type": "string",
+          "description": "Mood active when rated.",
+          "enum": ["Focused", "Uplifted", "Melancholic", "Adventurous", "Cozy", "Curious"],
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["userId", "itemId", "mediaType", "score", "moodTag", "createdAt", "updatedAt"]
+    },
+    "MediaStats": {
+      "title": "MediaStats",
+      "description": "Non-PII real-time aggregate rating counters for each media item.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "description": "Catalog media item ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ratingSum": {
+          "type": "number",
+          "description": "Cumulative sum of ratings."
+        },
+        "ratingCount": {
+          "type": "number",
+          "description": "Total number of user ratings."
+        },
+        "lastMoodTag": {
+          "type": "string",
+          "description": "Most recent mood tag applied to this item.",
+          "enum": ["Focused", "Uplifted", "Melancholic", "Adventurous", "Cozy", "Curious"],
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["itemId", "ratingSum", "ratingCount", "lastMoodTag", "updatedAt"]
+    },
+    "MediaComment": {
+      "title": "MediaComment",
+      "description": "User review comment and rating posted on a movie, song/album, or book.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the comment author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name shown alongside the comment.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "itemId": {
+          "type": "string",
+          "description": "Target media catalog item ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "music", "book"],
+          "maxLength": 16
+        },
+        "text": {
+          "type": "string",
+          "description": "Comment body text.",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "rating": {
+          "type": "number",
+          "description": "Star rating attached to the comment (1 to 5)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["userId", "authorName", "itemId", "mediaType", "text", "rating", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores each authenticated user's saved favorite genres, bookmarked item IDs, and mood preference."
+    },
+    "/ratings/{ratingId}": {
+      "schema": { "$ref": "#/entities/UserRating" },
+      "description": "Stores per-user, per-item ratings keyed by {userId}_{itemId}."
+    },
+    "/mediaStats/{itemId}": {
+      "schema": { "$ref": "#/entities/MediaStats" },
+      "description": "Stores real-time aggregate community rating totals per media item, updated atomically with /ratings/{ratingId}."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/MediaComment" },
+      "description": "Stores user comments and reviews for movies, songs/albums, and books."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "PrismPicks — Mood & Media Recommender",
+  "description": "Material Design movie, music, and book recommendation engine powered by TF-IDF cosine similarity, real-time community ratings, Google OAuth, and offline PWA support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,286 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidMood(mood) {
+      return mood is string &&
+        mood.size() >= 1 &&
+        mood.size() <= 32 &&
+        mood in ['Focused', 'Uplifted', 'Melancholic', 'Adventurous', 'Cozy', 'Curious'];
+    }
+
+    function isValidMediaType(mediaType) {
+      return mediaType is string &&
+        mediaType.size() >= 1 &&
+        mediaType.size() <= 16 &&
+        mediaType in ['movie', 'music', 'book'];
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 64));
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'favoriteGenres',
+          'savedItemIds',
+          'watchedItemIds',
+          'preferredMood',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'favoriteGenres',
+          'savedItemIds',
+          'watchedItemIds',
+          'preferredMood',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        isValidStringArray(data.favoriteGenres, 15) &&
+        isValidStringArray(data.savedItemIds, 50) &&
+        isValidStringArray(data.watchedItemIds, 100) &&
+        isValidMood(data.preferredMood) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserRating
+    function isValidUserRating(data) {
+      return data.keys().hasAll([
+          'userId',
+          'itemId',
+          'mediaType',
+          'score',
+          'moodTag',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'itemId',
+          'mediaType',
+          'score',
+          'moodTag',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidShortId(data.itemId) &&
+        isValidMediaType(data.mediaType) &&
+        (data.score is int || data.score is float) &&
+        data.score >= 1 &&
+        data.score <= 5 &&
+        isValidMood(data.moodTag) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: MediaStats
+    function isValidMediaStats(data) {
+      return data.keys().hasAll([
+          'itemId',
+          'ratingSum',
+          'ratingCount',
+          'lastMoodTag',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'itemId',
+          'ratingSum',
+          'ratingCount',
+          'lastMoodTag',
+          'updatedAt'
+        ]) &&
+        isValidShortId(data.itemId) &&
+        (data.ratingSum is int || data.ratingSum is float) &&
+        data.ratingCount is int &&
+        data.ratingCount >= 1 &&
+        data.ratingCount <= 1000000 &&
+        data.ratingSum >= data.ratingCount &&
+        data.ratingSum <= data.ratingCount * 5 &&
+        isValidMood(data.lastMoodTag) &&
+        data.updatedAt is timestamp;
+    }
+
+    // Collection: /users/{userId}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['favoriteGenres', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['savedItemIds', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['watchedItemIds', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['preferredMood', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'favoriteGenres', 'savedItemIds', 'watchedItemIds', 'preferredMood', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // Collection: /ratings/{ratingId}
+    match /ratings/{ratingId} {
+      allow get: if isValidId(ratingId) && isSignedIn() && (
+        (resource == null && ratingId.matches('^' + request.auth.uid + '_[a-zA-Z0-9_\\-]+$')) ||
+        (resource != null && existing().userId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(ratingId) &&
+        isValidUserRating(incoming()) &&
+        ratingId == request.auth.uid + '_' + incoming().itemId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/mediaStats/$(incoming().itemId));
+      allow update: if isVerifiedUser() &&
+        isValidId(ratingId) &&
+        isValidUserRating(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().itemId == existing().itemId &&
+        incoming().mediaType == existing().mediaType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['score', 'moodTag', 'updatedAt']) &&
+        existsAfter(/databases/$(database)/documents/mediaStats/$(incoming().itemId));
+      allow delete: if false;
+    }
+
+    // Validation Blueprint: MediaComment
+    function isValidMediaComment(data) {
+      return data.keys().hasAll([
+          'userId',
+          'authorName',
+          'itemId',
+          'mediaType',
+          'text',
+          'rating',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'authorName',
+          'itemId',
+          'mediaType',
+          'text',
+          'rating',
+          'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.authorName is string &&
+        data.authorName.size() >= 1 &&
+        data.authorName.size() <= 80 &&
+        isValidShortId(data.itemId) &&
+        isValidMediaType(data.mediaType) &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 500 &&
+        (data.rating is int || data.rating is float) &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        data.createdAt is timestamp;
+    }
+
+    // Collection: /mediaStats/{itemId}
+    match /mediaStats/{itemId} {
+      allow get: if isSignedIn() && isValidShortId(itemId);
+      allow list: if isSignedIn() && existing().ratingCount >= 0;
+      allow create: if isVerifiedUser() &&
+        isValidShortId(itemId) &&
+        isValidMediaStats(incoming()) &&
+        incoming().itemId == itemId &&
+        incoming().ratingCount == 1 &&
+        incoming().ratingSum >= 1 &&
+        incoming().ratingSum <= 5 &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/ratings/$(request.auth.uid + '_' + itemId));
+      allow update: if isVerifiedUser() &&
+        isValidShortId(itemId) &&
+        isValidMediaStats(incoming()) &&
+        incoming().itemId == existing().itemId &&
+        incoming().updatedAt == request.time &&
+        incoming().ratingCount >= existing().ratingCount &&
+        incoming().ratingCount <= existing().ratingCount + 1 &&
+        incoming().ratingSum >= existing().ratingSum - 5 &&
+        incoming().ratingSum <= existing().ratingSum + 5 &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'lastMoodTag', 'updatedAt']) &&
+        existsAfter(/databases/$(database)/documents/ratings/$(request.auth.uid + '_' + itemId));
+      allow delete: if false;
+    }
+
+    // Collection: /comments/{commentId}
+    match /comments/{commentId} {
+      allow get: if isSignedIn() && isValidId(commentId);
+      allow list: if isSignedIn() && isValidShortId(existing().itemId);
+      allow create: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        isValidMediaComment(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        resource != null &&
+        existing().userId == request.auth.uid;
+    }
+  }
+}
